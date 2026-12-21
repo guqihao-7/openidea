@@ -308,9 +308,12 @@ const isExact = (name: string, query: string) => name.toLowerCase() === query.tr
 /**
  * A qualified symbol query, as the symbol index reads it: `Foo.bar`, `Foo::bar`, `Foo#bar`
  * (container `Foo`, name `bar`). Whitespace is ignored; a longer qualifier keeps its last part.
+ * A trailing `(...)` is a Copy Reference signature (`Foo#bar(pkg.Type)`), not part of the name.
  */
 export function splitSymbolQuery(query: string): { container: string | null; name: string } {
-  const q = query.replace(/\s+/g, "");
+  const compact = query.replace(/\s+/g, "");
+  const paren = compact.indexOf("(");
+  const q = paren > 0 ? compact.slice(0, paren) : compact;
   for (const sep of ["::", "#", "."]) {
     const at = q.lastIndexOf(sep);
     if (at > 0) {
@@ -318,7 +321,7 @@ export function splitSymbolQuery(query: string): { container: string | null; nam
       return { container: container.split(/[.:#]/).filter(Boolean).pop() ?? container, name: q.slice(at + sep.length) };
     }
   }
-  return { container: null, name: query };
+  return { container: null, name: paren > 0 ? q : query };
 }
 
 /** The last segment of a language server's container name (`App\Models\Category` -> `Category`). */
@@ -575,9 +578,18 @@ export function itemWeight(item: SeItem, query: string): number {
     }
     case "symbol": {
       if (item.score !== undefined) return item.score;
-      const weigh = (q: string) =>
-        matchText(item.name, q)?.score ??
-        (item.container ? matchText(`${item.container}.${item.name}`, q)?.score : undefined);
+      const weigh = (q: string) => {
+        const split = splitSymbolQuery(q);
+        return (
+          matchText(item.name, split.name)?.score ??
+          (item.container
+            ? matchText(
+                `${item.container}.${item.name}`,
+                split.container ? `${split.container}.${split.name}` : split.name,
+              )?.score
+            : undefined)
+        );
+      };
       const bare = withoutWildcards(query);
       return weigh(query) ?? (bare === null ? undefined : weigh(bare)) ?? 0;
     }

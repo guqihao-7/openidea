@@ -327,6 +327,90 @@ fn symbol_ranking_is_idea_like() {
 }
 
 #[test]
+fn copied_reference_queries_find_the_member() {
+    let fx = Fixture::new(&[
+        (
+            "src/main/java/com/wdk/scm/io/service/DownStreamOrderServiceImpl.java",
+            "package com.wdk.scm.io.service;\n\
+             public class DownStreamOrderServiceImpl {\n\
+               public int id;\n\
+               public DownStreamOrderServiceImpl() {}\n\
+               public DownStreamOrderServiceImpl(String name) {}\n\
+               public void outboundDownStream(BulkSaleOutboundDownstreamRequest request) {}\n\
+               public void outboundDownStream(BulkSaleOutboundDownstreamRequest request, boolean force) {}\n\
+             }\n",
+        ),
+        (
+            "src/main/java/com/wdk/scm/io/service/OtherService.java",
+            "package com.wdk.scm.io.service;\n\
+             public class OtherService {\n\
+               public void outboundDownStream(BulkSaleOutboundDownstreamRequest request) {}\n\
+             }\n",
+        ),
+        (
+            "src/main/kotlin/com/example/Service.kt",
+            "package com.example\n\
+             class Service {\n\
+               fun process(name: String, count: Int) {}\n\
+             }\n",
+        ),
+    ]);
+    let idx = fx.open();
+    let hits = |q: &str| {
+        idx.find_symbols(q, SymbolFilter::All, 20)
+            .into_iter()
+            .map(|m| (m.name, m.container, m.rel_path))
+            .collect::<Vec<_>>()
+    };
+    let copied = "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)";
+    let found = hits(copied);
+    assert!(
+        found.iter().any(|(n, c, p)| {
+            n == "outboundDownStream"
+                && c.as_deref() == Some("DownStreamOrderServiceImpl")
+                && p.ends_with("DownStreamOrderServiceImpl.java")
+        }),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().all(|(_, c, _)| c.as_deref() == Some("DownStreamOrderServiceImpl")),
+        "the class qualifier must drop OtherService: {found:?}"
+    );
+    // Close variants of the same reference.
+    for q in [
+        "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream",
+        "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest, boolean)",
+        "DownStreamOrderServiceImpl#outboundDownStream",
+        "outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)",
+    ] {
+        let found = hits(q);
+        assert!(
+            found
+                .iter()
+                .any(|(n, c, _)| n == "outboundDownStream" && c.as_deref() == Some("DownStreamOrderServiceImpl")),
+            "{q}: {found:?}"
+        );
+    }
+    let field = hits("com.wdk.scm.io.service.DownStreamOrderServiceImpl#id");
+    assert_eq!(field[0].0, "id");
+    assert_eq!(field[0].1.as_deref(), Some("DownStreamOrderServiceImpl"));
+    let ctor = hits("com.wdk.scm.io.service.DownStreamOrderServiceImpl#DownStreamOrderServiceImpl(java.lang.String)");
+    assert!(
+        ctor.iter()
+            .any(|(n, c, _)| n == "DownStreamOrderServiceImpl" && c.as_deref() == Some("DownStreamOrderServiceImpl")),
+        "{ctor:?}"
+    );
+    let kotlin = hits("com.example.Service#process(kotlin.String, kotlin.Int)");
+    assert!(
+        kotlin.iter().any(|(n, c, p)| n == "process" && c.as_deref() == Some("Service") && p.ends_with("Service.kt")),
+        "{kotlin:?}"
+    );
+    // Ordinary symbol search is unchanged.
+    assert_eq!(symbols(&idx, "outboundDownStream", SymbolFilter::All)[0], "outboundDownStream");
+    assert_eq!(symbols(&idx, "OrCo", SymbolFilter::Types), Vec::<String>::new());
+}
+
+#[test]
 fn camel_hump_abbreviations_rank_their_word_starts_first() {
     // IDEA's matcher: each query letter group starts a word of the name, in order.
     let fx = Fixture::new(&[

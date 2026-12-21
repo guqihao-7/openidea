@@ -103,6 +103,41 @@ describe("mergeSymbols", () => {
     expect(splitSymbolQuery("Category::")).toEqual({ container: "Category", name: "" });
     expect(splitSymbolQuery("order")).toEqual({ container: null, name: "order" });
     expect(splitSymbolQuery(".env")).toEqual({ container: null, name: ".env" });
+    // IDEA Copy Reference: `pkg.Cls#method(pkg.Type)`, including spaces after commas.
+    const copied =
+      "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)";
+    expect(splitSymbolQuery(copied)).toEqual({
+      container: "DownStreamOrderServiceImpl",
+      name: "outboundDownStream",
+    });
+    expect(splitSymbolQuery("com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream")).toEqual({
+      container: "DownStreamOrderServiceImpl",
+      name: "outboundDownStream",
+    });
+    expect(splitSymbolQuery("pkg.Cls#bar(java.util.List, java.lang.String)")).toEqual({
+      container: "Cls",
+      name: "bar",
+    });
+    expect(splitSymbolQuery("pkg.Cls#Cls(java.lang.String)")).toEqual({ container: "Cls", name: "Cls" });
+    expect(splitSymbolQuery("pkg.Cls#id")).toEqual({ container: "Cls", name: "id" });
+    expect(splitSymbolQuery("com.example.Service#process(kotlin.String, kotlin.Int)")).toEqual({
+      container: "Service",
+      name: "process",
+    });
+    expect(splitSymbolQuery("outboundDownStream(pkg.Type)")).toEqual({
+      container: null,
+      name: "outboundDownStream",
+    });
+  });
+
+  it("matches a pasted Copy Reference against the LSP method name", () => {
+    const lsp = [
+      ws("outboundDownStream", "method", "/p/DownStreamOrderServiceImpl.java", 4, "DownStreamOrderServiceImpl"),
+      ws("outboundDownStream", "method", "/p/Other.java", 2, "Other"),
+    ];
+    const query =
+      "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)";
+    expect(mergeSymbols([], lsp, query, opts).items.map((i) => i.path)).toEqual(["/p/DownStreamOrderServiceImpl.java"]);
   });
 
   it("puts exact LSP hits before fuzzy index hits", () => {
@@ -279,6 +314,16 @@ describe("items and rows", () => {
     ).items[0]!;
     expect(itemWeight(lsp, "UserService")).toBeGreaterThan(0);
     expect(itemWeight(lsp, "User*Service")).toBe(itemWeight(lsp, "UserService"));
+  });
+
+  it("itemWeight ranks a Copy Reference query as the method name", () => {
+    const item = symbolItem(
+      sym("outboundDownStream", "method", "/p/DownStreamOrderServiceImpl.java", 4, "DownStreamOrderServiceImpl"),
+    );
+    const copied =
+      "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)";
+    expect(itemWeight(item, copied)).toBe(itemWeight(item, "outboundDownStream"));
+    expect(itemWeight(item, copied)).toBeGreaterThan(0);
   });
 
   it("withoutWildcards skips a query the index would read as empty", () => {

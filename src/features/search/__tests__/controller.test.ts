@@ -561,6 +561,35 @@ describe("SeController", () => {
     ).toEqual(["s:/p/Category.php:4:2:getTypeList"]);
   });
 
+  it("asks the language server for the method name of a pasted Copy Reference", async () => {
+    const workspaceSymbols = vi.fn(async () => [
+      {
+        name: "outboundDownStream",
+        kind: "method" as const,
+        container: "DownStreamOrderServiceImpl",
+        location: {
+          path: "/p/DownStreamOrderServiceImpl.java",
+          range: { start: { line: 4, col: 2 }, end: { line: 4, col: 20 } },
+        },
+      },
+    ]);
+    const { c, last } = setup({ findSymbols: async () => [], workspaceSymbols });
+    c.run({
+      query:
+        "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)",
+      tab: "symbols",
+      includeNonProject: false,
+      extra: {},
+    });
+    await flush();
+    expect(workspaceSymbols).toHaveBeenCalledWith(expect.anything(), "outboundDownStream");
+    expect(
+      last()
+        .sections.get("symbols")!
+        .items.map((i) => i.key),
+    ).toEqual(["s:/p/DownStreamOrderServiceImpl.java:4:2:outboundDownStream"]);
+  });
+
   it("reads * in a Classes or Symbols query as a wildcard when the query as typed finds nothing", async () => {
     const sm = (name: string, kind: "class") => ({
       name,

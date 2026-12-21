@@ -726,8 +726,19 @@ fn symbol_score(
     Some(score)
 }
 
+/// Drop a trailing `(...)` signature. IDEA's Copy Reference writes
+/// `pkg.Cls#method(pkg.Type)`; the signature is not part of the name.
+fn strip_signature(q: &str) -> &str {
+    match q.find('(') {
+        Some(i) if i > 0 => &q[..i],
+        _ => q,
+    }
+}
+
 /// `Foo.bar`, `Foo::bar`, `Foo#bar` -> (container `Foo`, name `bar`).
+/// A Copy Reference parameter list is stripped first, so `Foo#bar(pkg.Type)` is `Foo` / `bar`.
 fn split_symbol_query(q: &str) -> (Option<&str>, &str) {
+    let q = strip_signature(q);
     for sep in ["::", "#", "."] {
         if let Some((c, n)) = q.rsplit_once(sep)
             && !c.is_empty()
@@ -973,6 +984,23 @@ mod tests {
         assert_eq!(split_symbol_query("a::b::C::new"), (Some("C"), "new"));
         assert_eq!(split_symbol_query("save"), (None, "save"));
         assert_eq!(split_symbol_query(".save"), (None, ".save"));
+        // IDEA Copy Reference: `pkg.Cls#method(pkg.Type)`, with or without the signature.
+        assert_eq!(
+            split_symbol_query(
+                "com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream(com.wdk.scm.io.client.domain.downstream.outbound.bulksale.BulkSaleOutboundDownstreamRequest)"
+            ),
+            (Some("DownStreamOrderServiceImpl"), "outboundDownStream")
+        );
+        assert_eq!(
+            split_symbol_query("com.wdk.scm.io.service.DownStreamOrderServiceImpl#outboundDownStream"),
+            (Some("DownStreamOrderServiceImpl"), "outboundDownStream")
+        );
+        assert_eq!(split_symbol_query("pkg.Cls#bar(java.util.List,java.lang.String)"), (Some("Cls"), "bar"));
+        assert_eq!(split_symbol_query("pkg.Cls#Cls(java.lang.String)"), (Some("Cls"), "Cls"));
+        assert_eq!(split_symbol_query("pkg.Cls#id"), (Some("Cls"), "id"));
+        assert_eq!(split_symbol_query("outboundDownStream(pkg.Type)"), (None, "outboundDownStream"));
+        assert_eq!(split_symbol_query("save("), (None, "save"));
+        assert_eq!(split_symbol_query("(save)"), (None, "(save)"));
     }
 
     #[test]
